@@ -38,7 +38,10 @@ jobs:
 
       - name: Install SDK packages (platform 37, build-tools, NDK, CMake 3.22.1)
         run: |
-          sdkmanager "platforms;android-37" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
+          # API 37 is the first platform with a minor-versioned package id:
+          # 'platforms;android-37' does not exist, it is 'android-37.0'
+          # (run #5 failed: "Failed to find package 'platforms;android-37'").
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
