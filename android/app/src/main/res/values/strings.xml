@@ -692,6 +692,13 @@
     <string name="launch_page_store">Store</string>
     <string name="launch_page_library">Library</string>
     <string name="settings_disable_update_checking">Disable update checking</string>
+    <string name="settings_section_wifi_pad">WiFi Pad</string>
+    <string name="settings_wifi_pad_enabled">WiFi Pad</string>
+    <string name="settings_wifi_pad_enabled_desc">Use a phone on the same WiFi network as a gamepad (ONPAD v1, UDP port 42420). Applies while streaming.</string>
+    <string name="settings_wifi_pad_pin">Pairing PIN: %1$s</string>
+    <string name="settings_wifi_pad_address">This device: %1$s:%2$d</string>
+    <string name="settings_wifi_pad_address_unknown">This device: address unavailable</string>
+    <string name="settings_wifi_pad_regenerate_pin">Regenerate PIN</string>
     <string name="settings_nerd_mode">Advanced options</string>
     <string name="settings_nerd_mode_desc">Shows experimental catalog and tuning options. The Advanced diagnostics tab stays available.</string>
     <string name="settings_expressive_ui">Expressive card styling</string>
