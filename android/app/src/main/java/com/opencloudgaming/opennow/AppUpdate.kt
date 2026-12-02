@@ -138,6 +138,10 @@ data class AndroidUpdateState(
 }
 
 internal fun AndroidUpdateState.shouldRunAutomaticCheck(): Boolean {
+    // wifipad-mod: update checks are disabled in this build. The mod is signed with a
+    // different key than the official release, so the upstream APK from
+    // api.printedwaste.com could never install over it; offering it would only confuse.
+    return false
     if (!updateChecksSupported) return false
     return when (status) {
         AndroidUpdateStatus.Checking,
@@ -205,6 +209,9 @@ class AndroidAppUpdater(
     private var downloadedApk: File? = null
 
     suspend fun checkForUpdate(sourceUrl: String = ANDROID_UPDATE_SOURCE_URL) {
+        // wifipad-mod: never contact the upstream update source (see shouldRunAutomaticCheck).
+        publishApkUpdatesUnavailable()
+        return
         if (_state.value.installSource.usesGooglePlayUpdates) {
             checkForPlayStoreUpdate()
             return

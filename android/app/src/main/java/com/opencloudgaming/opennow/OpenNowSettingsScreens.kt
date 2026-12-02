@@ -1284,6 +1284,37 @@ private fun SettingsContent(
                 }
                 SettingSwitch(stringResource(R.string.settings_clipboard_paste), settings.clipboardPaste) { enabled -> viewModel.updateSettings(settings.copy(clipboardPaste = enabled)) }
             }
+    // wifipad-mod: WiFi Pad (ONPAD v1) pairing controls. Strings: values/strings.xml only.
+    CategorySettingsSection(selectedCategory, SettingsCategory.Input, searchQuery, stringResource(R.string.settings_section_wifi_pad), "input", "wifi", "wi-fi", "pad", "phone", "onpad", "pairing", "pin") {
+                SettingSwitch(
+                    label = stringResource(R.string.settings_wifi_pad_enabled),
+                    checked = settings.wifiPadEnabled,
+                    description = stringResource(R.string.settings_wifi_pad_enabled_desc),
+                ) { enabled ->
+                    viewModel.updateSettings(settings.copy(wifiPadEnabled = enabled))
+                }
+                if (settings.wifiPadEnabled) {
+                    val wifiPadIp = remember { WifiPadReceiver.localIpv4Address() }
+                    Text(
+                        stringResource(R.string.settings_wifi_pad_pin, settings.wifiPadPin),
+                        color = SettingsTextMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        if (wifiPadIp != null) {
+                            stringResource(R.string.settings_wifi_pad_address, wifiPadIp, WifiPadReceiver.PORT)
+                        } else {
+                            stringResource(R.string.settings_wifi_pad_address_unknown)
+                        },
+                        color = SettingsTextMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    SettingsActionButton(stringResource(R.string.settings_wifi_pad_regenerate_pin)) {
+                        val newPin = (0..9999).random().toString().padStart(4, '0')
+                        viewModel.updateSettings(settings.copy(wifiPadPin = newPin))
+                    }
+                }
+            }
     CategorySettingsSection(selectedCategory, SettingsCategory.Input, searchQuery, stringResource(R.string.settings_section_physical_input), "input", "physical", "bluetooth", "controller", "gamepad", "keyboard", "dead zone", "swap", "wasd", "arrows") {
                 Text(
                     stringResource(R.string.settings_physical_input_description),

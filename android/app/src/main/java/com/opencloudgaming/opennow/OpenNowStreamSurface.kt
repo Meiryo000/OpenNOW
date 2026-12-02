@@ -855,6 +855,10 @@ internal fun StreamScreen(
     LaunchedEffect(client, state.settings.physicalInput) {
         client.updatePhysicalInputSettings(state.settings.physicalInput)
     }
+    // wifipad-mod
+    LaunchedEffect(client, state.settings.wifiPadEnabled, state.settings.wifiPadPin) {
+        client.updateWifiPadSettings(state.settings.wifiPadEnabled, state.settings.wifiPadPin)
+    }
     val activeStreamMode = activeStreamModeStatus(
         requestedSettings = requestedStreamSettings,
         transportSettings = launchStreamSettings,

@@ -744,6 +744,10 @@ data class AppSettings(
     val androidPhysicalControllerPromptDismissed: Boolean = false,
     val discordRichPresence: Boolean = false,
     val autoCheckForUpdates: Boolean = true,
+    /** wifipad-mod: accept ONPAD v1 gamepad input from a phone over local WiFi. See WifiPadReceiver.kt. */
+    val wifiPadEnabled: Boolean = false,
+    /** wifipad-mod: 4-digit pairing PIN for WiFi Pad; the ONPAD session token is derived from it. */
+    val wifiPadPin: String = "1234",
     val allowEscapeToExitFullscreen: Boolean = false,
     val nativeLowLatencyDecoder: Boolean = false,
     /** Playback route for new streams; false uses Android's standard media output path. */

@@ -463,6 +463,14 @@ class NativeStreamClient(
     private var controllerCapabilitiesSampleAtMs = Long.MIN_VALUE
     private var controllerCapabilitiesDeviceIds = emptyList<Int>()
     private val physicalGamepadStates = Array(GAMEPAD_MAX_CONTROLLERS) { PhysicalGamepadState() }
+    // wifipad-mod: ONPAD v1 network gamepad, merged in sendCurrentGamepadState like a
+    // physical pad. Written from the receiver's UDP thread; snapshot races are benign
+    // (full snapshots, same as the physical states). See WifiPadReceiver.kt.
+    private val networkGamepadState = PhysicalGamepadState()
+    private var wifiPadReceiver: WifiPadReceiver? = null
+    private var wifiPadEnabled = false
+    private var wifiPadPin = WifiPadReceiver.DEFAULT_PIN
+    private var wifiPadStreamActive = false
     private val activePhysicalGamepadState get() = physicalGamepadStates[activeControllerId]
     private var physicalButtons: Int
         get() = activePhysicalGamepadState.buttons
@@ -997,11 +1005,49 @@ class NativeStreamClient(
         physicalInputSettings = settings.normalized()
     }
 
+    // wifipad-mod: settings entry point (called from OpenNowStreamSurface on change).
+    fun updateWifiPadSettings(enabled: Boolean, pin: String) {
+        wifiPadEnabled = enabled
+        wifiPadPin = pin.ifBlank { WifiPadReceiver.DEFAULT_PIN }
+        wifiPadReceiver?.setPin(wifiPadPin)
+        syncWifiPadReceiver()
+    }
+
+    // wifipad-mod: the receiver lives only while a stream is active (start/stop below).
+    private fun syncWifiPadReceiver() {
+        if (wifiPadEnabled && wifiPadStreamActive && !released) {
+            if (wifiPadReceiver == null) {
+                wifiPadReceiver = WifiPadReceiver(wifiPadPin, Build.MODEL ?: "OpenNOW") { snapshot ->
+                    // Runs on the receiver's UDP thread. Copy the snapshot, then reuse the
+                    // physical path's burst limiter: it only touches its own lock plus the
+                    // input executor, so calling it from here is thread-safe. Note the
+                    // limiter keys its "immediate" decision on physical hat/trigger state,
+                    // so a pure network change inside the 16 ms window is coalesced to the
+                    // scheduled flush (<=16 ms late) instead of being sent instantly.
+                    networkGamepadState.buttons = snapshot.buttons
+                    networkGamepadState.leftTrigger = snapshot.leftTrigger
+                    networkGamepadState.rightTrigger = snapshot.rightTrigger
+                    networkGamepadState.leftStickX = snapshot.leftStickX
+                    networkGamepadState.leftStickY = snapshot.leftStickY
+                    networkGamepadState.rightStickX = snapshot.rightStickX
+                    networkGamepadState.rightStickY = snapshot.rightStickY
+                    sendBurstLimitedGamepadState()
+                }.also { it.start() }
+            }
+        } else {
+            wifiPadReceiver?.stop()
+            wifiPadReceiver = null
+            networkGamepadState.reset()
+        }
+    }
+
     fun start(session: SessionInfo, settings: StreamSettings, physicalInput: PhysicalInputSettings = PhysicalInputSettings()) {
         if (released) return
         physicalInputSettings = physicalInput.normalized()
         this.session = session
         this.settings = settings
+        wifiPadStreamActive = true // wifipad-mod
+        syncWifiPadReceiver() // wifipad-mod
         transportGeneration += 1
         reconnectAttempts = 0
         transientSignalingFailures = 0
@@ -1042,6 +1088,8 @@ class NativeStreamClient(
     }
 
     fun stop() {
+        wifiPadStreamActive = false // wifipad-mod (release() reaches this via stop())
+        syncWifiPadReceiver() // wifipad-mod
         stopStreamRecording()
         stopControllerMouseLoop()
         transportGeneration += 1
@@ -4488,20 +4536,39 @@ class NativeStreamClient(
         val partiallyReliable = canSendGamepadPartiallyReliable(controllerId)
         val physical = physicalGamepadStates[controllerId]
         val includeVirtual = !settings.multiControllerEnabled || controllerId == 0
+        // wifipad-mod: network pad merges like the virtual pad (slot 0 only, hence the
+        // includeVirtual gate). Buttons OR in, triggers take the max, and a network
+        // stick wins only while it is actually deflected so an idle paired phone
+        // never overrides a physical stick.
+        val networkActive = includeVirtual && wifiPadReceiver?.isActive() == true
+        val network = if (networkActive) networkGamepadState else null
         val buttons =
             physical.steamOverlayChord.effectiveButtons(physical.buttons) or
                 physical.hatButtons or
-                (if (includeVirtual) virtualSteamOverlayChord.effectiveButtons(virtualButtons) or steamMenuChordButtons else 0)
-        val leftTrigger = max(physical.leftTrigger, if (includeVirtual) virtualLeftTrigger else 0)
-        val rightTrigger = max(physical.rightTrigger, if (includeVirtual) virtualRightTrigger else 0)
-        val leftStickX = if (includeVirtual && virtualLeftStickActive) virtualLeftStickX else physical.leftStickX
-        val leftStickY = if (includeVirtual && virtualLeftStickActive) virtualLeftStickY else physical.leftStickY
+                (if (includeVirtual) virtualSteamOverlayChord.effectiveButtons(virtualButtons) or steamMenuChordButtons else 0) or
+                (network?.buttons ?: 0)
+        val leftTrigger = max(max(physical.leftTrigger, if (includeVirtual) virtualLeftTrigger else 0), network?.leftTrigger ?: 0)
+        val rightTrigger = max(max(physical.rightTrigger, if (includeVirtual) virtualRightTrigger else 0), network?.rightTrigger ?: 0)
+        val networkLeftStick = network?.let { it.leftStickX != 0 || it.leftStickY != 0 } == true
+        val networkRightStick = network?.let { it.rightStickX != 0 || it.rightStickY != 0 } == true
+        val leftStickX = when {
+            networkLeftStick -> network!!.leftStickX
+            includeVirtual && virtualLeftStickActive -> virtualLeftStickX
+            else -> physical.leftStickX
+        }
+        val leftStickY = when {
+            networkLeftStick -> network!!.leftStickY
+            includeVirtual && virtualLeftStickActive -> virtualLeftStickY
+            else -> physical.leftStickY
+        }
         val rightStickX = when {
+            networkRightStick -> network!!.rightStickX
             includeVirtual && virtualRightStickActive -> virtualRightStickX
             controllerMouseAssistActive && controllerId == activeControllerId -> 0
             else -> physical.rightStickX
         }
         val rightStickY = when {
+            networkRightStick -> network!!.rightStickY
             includeVirtual && virtualRightStickActive -> virtualRightStickY
             controllerMouseAssistActive && controllerId == activeControllerId -> 0
             else -> physical.rightStickY
@@ -5277,19 +5344,21 @@ class NativeStreamClient(
             virtualRightTrigger != 0 ||
             virtualLeftStickActive ||
             virtualRightStickActive
+        val networkConnected = wifiPadReceiver?.isActive() == true // wifipad-mod
         val playStationRumbleCompatibility = usesPlayStationRumbleCompatibility(
             vibrationEnabled = vibrationEnabled,
             preference = hapticsOutputPreference,
         )
         if (settings.multiControllerEnabled) {
-            val occupiedSlots = controllerSlots.values.toSet() + if (virtualConnected) setOf(0) else emptySet()
+            val occupiedSlots = controllerSlots.values.toSet() +
+                if (virtualConnected || networkConnected) setOf(0) else emptySet() // wifipad-mod: network counts as slot 0
             return androidGamepadConnectionBitmapForSlots(
                 connectedSlots = occupiedSlots,
                 controllerFamilies = controllerFamiliesBySlot,
                 playStationRumbleCompatibility = playStationRumbleCompatibility,
             )
         }
-        if (!physicalControllerConnected && !physicalControllerActive && !virtualConnected) return 0
+        if (!physicalControllerConnected && !physicalControllerActive && !virtualConnected && !networkConnected) return 0 // wifipad-mod
         val id = controllerId.coerceIn(0, 3)
         val physicalFamily = if (controllerId in controllerSlots.values) {
             controllerFamiliesBySlot[id]
