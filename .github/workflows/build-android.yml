@@ -44,6 +44,13 @@ jobs:
           sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          # build_nvst.py picks the NEWEST cmake under $SDK/cmake/* when the
+          # CMAKE env var is unset; the runner image ships CMake 4.1.2, which
+          # dropped compatibility with opus' CMake < 3.5 minimum (run #7
+          # failed in :app:buildNvst / audiopus_sys). Pin CMake 3.22.1 (the
+          # version this project declares) explicitly.
+          echo "CMAKE=$ANDROID_SDK_ROOT/cmake/3.22.1/bin/cmake" >> "$GITHUB_ENV"
+          echo "CMAKE_POLICY_VERSION_MINIMUM=3.5" >> "$GITHUB_ENV"
 
       - name: Set up Rust (stable, Android targets)
         uses: dtolnay/rust-toolchain@stable
