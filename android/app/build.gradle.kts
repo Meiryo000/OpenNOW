@@ -65,6 +65,19 @@ android {
 
     }
 
+    // wifipad-mod: release signing injected from environment (GitHub Secrets in CI).
+    // When WIFIPAD_KEYSTORE_FILE is unset, release stays unsigned exactly like upstream.
+    signingConfigs {
+        if (!System.getenv("WIFIPAD_KEYSTORE_FILE").isNullOrBlank()) {
+            create("wifipad") {
+                storeFile = file(System.getenv("WIFIPAD_KEYSTORE_FILE"))
+                storePassword = System.getenv("WIFIPAD_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("WIFIPAD_KEY_ALIAS")
+                keyPassword = System.getenv("WIFIPAD_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
@@ -76,6 +89,10 @@ android {
             buildConfigField("String", "COLOURS_REWARDED_AD_UNIT_ID", "\"$coloursUnit\"")
         }
         release {
+            // wifipad-mod: sign only when the injected signing config exists.
+            if (System.getenv("WIFIPAD_KEYSTORE_FILE")?.isNotBlank() == true) {
+                signingConfig = signingConfigs.getByName("wifipad")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             manifestPlaceholders["storeAdMobAppId"] = liveAdMobAppId
