@@ -29,6 +29,12 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # Default package list includes legacy 'tools', which no longer
+          # exists for cmdline-tools 16 (run #4 failed: "Failed to find
+          # package 'tools'"). Only platform-tools here; the next step
+          # installs platform/build-tools/NDK/CMake explicitly.
+          packages: 'platform-tools'
 
       - name: Install SDK packages (platform 37, build-tools, NDK, CMake 3.22.1)
         run: |
