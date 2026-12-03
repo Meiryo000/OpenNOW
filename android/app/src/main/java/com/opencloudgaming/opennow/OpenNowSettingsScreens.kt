@@ -1309,10 +1309,13 @@ private fun SettingsContent(
                         color = SettingsTextMuted,
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    SettingsActionButton(stringResource(R.string.settings_wifi_pad_regenerate_pin)) {
-                        val newPin = (0..9999).random().toString().padStart(4, '0')
-                        viewModel.updateSettings(settings.copy(wifiPadPin = newPin))
-                    }
+                    SettingsActionButton(
+                        label = stringResource(R.string.settings_wifi_pad_regenerate_pin),
+                        onClick = {
+                            val newPin = (0..9999).random().toString().padStart(4, '0')
+                            viewModel.updateSettings(settings.copy(wifiPadPin = newPin))
+                        },
+                    )
                 }
             }
     CategorySettingsSection(selectedCategory, SettingsCategory.Input, searchQuery, stringResource(R.string.settings_section_physical_input), "input", "physical", "bluetooth", "controller", "gamepad", "keyboard", "dead zone", "swap", "wasd", "arrows") {
