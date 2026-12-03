@@ -1017,27 +1017,55 @@ class NativeStreamClient(
     private fun syncWifiPadReceiver() {
         if (wifiPadEnabled && wifiPadStreamActive && !released) {
             if (wifiPadReceiver == null) {
-                wifiPadReceiver = WifiPadReceiver(wifiPadPin, Build.MODEL ?: "OpenNOW") { snapshot ->
-                    // Runs on the receiver's UDP thread. Copy the snapshot, then reuse the
-                    // physical path's burst limiter: it only touches its own lock plus the
-                    // input executor, so calling it from here is thread-safe. Note the
-                    // limiter keys its "immediate" decision on physical hat/trigger state,
-                    // so a pure network change inside the 16 ms window is coalesced to the
-                    // scheduled flush (<=16 ms late) instead of being sent instantly.
-                    networkGamepadState.buttons = snapshot.buttons
-                    networkGamepadState.leftTrigger = snapshot.leftTrigger
-                    networkGamepadState.rightTrigger = snapshot.rightTrigger
-                    networkGamepadState.leftStickX = snapshot.leftStickX
-                    networkGamepadState.leftStickY = snapshot.leftStickY
-                    networkGamepadState.rightStickX = snapshot.rightStickX
-                    networkGamepadState.rightStickY = snapshot.rightStickY
-                    sendBurstLimitedGamepadState()
-                }.also { it.start() }
+                wifiPadReceiver = WifiPadReceiver(
+                    pin = wifiPadPin,
+                    deviceName = Build.MODEL ?: "OpenNOW",
+                    onStateChanged = { snapshot ->
+                        // Runs on the receiver's UDP thread. Copy the snapshot, then reuse the
+                        // physical path's burst limiter: it only touches its own lock plus the
+                        // input executor, so calling it from here is thread-safe. Note the
+                        // limiter keys its "immediate" decision on physical hat/trigger state,
+                        // so a pure network change inside the 16 ms window is coalesced to the
+                        // scheduled flush (<=16 ms late) instead of being sent instantly.
+                        networkGamepadState.buttons = snapshot.buttons
+                        networkGamepadState.leftTrigger = snapshot.leftTrigger
+                        networkGamepadState.rightTrigger = snapshot.rightTrigger
+                        networkGamepadState.leftStickX = snapshot.leftStickX
+                        networkGamepadState.leftStickY = snapshot.leftStickY
+                        networkGamepadState.rightStickX = snapshot.rightStickX
+                        networkGamepadState.rightStickY = snapshot.rightStickY
+                        sendBurstLimitedGamepadState()
+                    },
+                    onInputEvent = { event -> handleWifiPadInputEvent(event) },
+                ).also { it.start() }
             }
         } else {
             wifiPadReceiver?.stop()
             wifiPadReceiver = null
             networkGamepadState.reset()
+        }
+    }
+
+    // wifipad-mod: keyboard/mouse events from the paired phone reuse the same
+    // send paths as physical keyboard/mouse input. Runs on the receiver thread.
+    private fun handleWifiPadInputEvent(event: WifiPadInputEvent) {
+        if (released) return
+        when (event) {
+            is WifiPadInputEvent.MouseMove -> sendRawMouseMove(event.dx, event.dy)
+            is WifiPadInputEvent.MouseButton -> sendExternalMouseButton(event.button, event.down)
+            is WifiPadInputEvent.Wheel -> sendTouchMouseWheel(event.delta)
+            is WifiPadInputEvent.Key -> {
+                val payload = InputEncoder.mapKeyboardPayload(
+                    keyCode = event.keyCode,
+                    unicode = 0,
+                    scanCode = 0,
+                    shift = event.shift,
+                    ctrl = event.ctrl,
+                    alt = event.alt,
+                    meta = event.meta,
+                ) ?: return
+                sendKeyboardPayload(payload, event.down)
+            }
         }
     }
 

@@ -57,10 +57,22 @@ import java.nio.charset.StandardCharsets
  * neutralization); the client merges the snapshot and re-sends through the
  * existing burst limiter, which is lock-guarded and safe to call from here.
  */
+/** Keyboard / mouse events forwarded from the paired phone (ONPAD 0x06-0x09). */
+internal sealed interface WifiPadInputEvent {
+    data class Key(
+        val keyCode: Int, val down: Boolean,
+        val shift: Boolean, val ctrl: Boolean, val alt: Boolean, val meta: Boolean,
+    ) : WifiPadInputEvent
+    data class MouseMove(val dx: Int, val dy: Int) : WifiPadInputEvent
+    data class MouseButton(val button: Int, val down: Boolean) : WifiPadInputEvent
+    data class Wheel(val delta: Int) : WifiPadInputEvent
+}
+
 internal class WifiPadReceiver(
     pin: String,
     private val deviceName: String,
     private val onStateChanged: (PhysicalGamepadState) -> Unit,
+    private val onInputEvent: (WifiPadInputEvent) -> Unit = {},
 ) {
     @Volatile
     private var expectedToken: Int = tokenForPin(pin)
@@ -246,6 +258,44 @@ internal class WifiPadReceiver(
                 }
                 changed?.let(onStateChanged)
             }
+            TYPE_KEY, TYPE_MOUSE_MOVE, TYPE_MOUSE_BUTTON, TYPE_WHEEL -> {
+                if (packet.length < PACKET_BYTES) return
+                val token = readU16(data, offset + 6)
+                synchronized(stateLock) {
+                    if (boundAddress != sender || token != expectedToken) return
+                    lastValidAtMs = SystemClock.elapsedRealtime()
+                }
+                when (type) {
+                    TYPE_KEY -> {
+                        val flags = data[offset + 10].toInt() and 0xFF
+                        onInputEvent(
+                            WifiPadInputEvent.Key(
+                                keyCode = readU16(data, offset + 8),
+                                down = flags and 0x01 != 0,
+                                shift = flags and 0x02 != 0,
+                                ctrl = flags and 0x04 != 0,
+                                alt = flags and 0x08 != 0,
+                                meta = flags and 0x10 != 0,
+                            ),
+                        )
+                    }
+                    TYPE_MOUSE_MOVE -> onInputEvent(
+                        WifiPadInputEvent.MouseMove(
+                            dx = readI16(data, offset + 8),
+                            dy = readI16(data, offset + 10),
+                        ),
+                    )
+                    TYPE_MOUSE_BUTTON -> onInputEvent(
+                        WifiPadInputEvent.MouseButton(
+                            button = data[offset + 8].toInt() and 0xFF,
+                            down = (data[offset + 9].toInt() and 0xFF) != 0,
+                        ),
+                    )
+                    TYPE_WHEEL -> onInputEvent(
+                        WifiPadInputEvent.Wheel(delta = readI16(data, offset + 8)),
+                    )
+                }
+            }
             else -> Unit
         }
     }
@@ -322,6 +372,10 @@ internal class WifiPadReceiver(
         private const val TYPE_HEARTBEAT = 0x03
         private const val TYPE_BYE = 0x04
         private const val TYPE_DISCOVERY = 0x05
+        private const val TYPE_KEY = 0x06
+        private const val TYPE_MOUSE_MOVE = 0x07
+        private const val TYPE_MOUSE_BUTTON = 0x08
+        private const val TYPE_WHEEL = 0x09
         private const val TYPE_HERE: Byte = 0x82.toByte()
         private const val TYPE_PAIRED: Byte = 0x83.toByte()
         private const val HEADER_BYTES = 8
