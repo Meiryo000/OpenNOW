@@ -163,8 +163,12 @@ internal class WifiPadReceiver(
     private fun checkWatchdog() {
         var neutralized = false
         synchronized(stateLock) {
-            if (lastStateAtMs != 0L &&
-                SystemClock.elapsedRealtime() - lastStateAtMs > WATCHDOG_MS &&
+            // Liveness is ANY valid packet from the bound sender (state OR
+            // heartbeat): a perfectly steady hold sends heartbeats only, and
+            // must NOT be neutralized. (Previously this used lastStateAtMs,
+            // which dropped steady holds after WATCHDOG_MS.)
+            if (lastValidAtMs != 0L &&
+                SystemClock.elapsedRealtime() - lastValidAtMs > WATCHDOG_MS &&
                 !snapshot.isNeutral()
             ) {
                 snapshot.reset()
@@ -196,7 +200,6 @@ internal class WifiPadReceiver(
         val sender = packet.address ?: return
         when (type) {
             TYPE_HELLO -> {
-                replyHere(sock, sender, packet.port)
                 val token = readU16(data, offset + 6)
                 if (packet.length >= PACKET_BYTES && token == expectedToken) {
                     synchronized(stateLock) {
@@ -204,6 +207,11 @@ internal class WifiPadReceiver(
                         lastSeq = -1
                         lastValidAtMs = SystemClock.elapsedRealtime()
                     }
+                    // PAIRED ack: only a correct PIN gets this reply, so the
+                    // phone can refuse to show "connected" on a wrong PIN.
+                    replyTyped(sock, sender, packet.port, TYPE_PAIRED)
+                } else {
+                    replyHere(sock, sender, packet.port)
                 }
             }
             TYPE_STATE, TYPE_HEARTBEAT, TYPE_BYE -> {
@@ -276,13 +284,16 @@ internal class WifiPadReceiver(
         return copy
     }
 
-    private fun replyHere(sock: DatagramSocket, target: InetAddress, port: Int) {
+    private fun replyHere(sock: DatagramSocket, target: InetAddress, port: Int) =
+        replyTyped(sock, target, port, TYPE_HERE)
+
+    private fun replyTyped(sock: DatagramSocket, target: InetAddress, port: Int, type: Byte) {
         val name = deviceName.ifBlank { "OpenNOW" }.toByteArray(StandardCharsets.UTF_8)
         val payload = ByteArray(4 + name.size)
         payload[0] = MAGIC_0
         payload[1] = MAGIC_1
         payload[2] = PROTOCOL_VERSION
-        payload[3] = TYPE_HERE
+        payload[3] = type
         name.copyInto(payload, destinationOffset = 4)
         runCatching { sock.send(DatagramPacket(payload, payload.size, target, port)) }
     }
@@ -312,6 +323,7 @@ internal class WifiPadReceiver(
         private const val TYPE_BYE = 0x04
         private const val TYPE_DISCOVERY = 0x05
         private const val TYPE_HERE: Byte = 0x82.toByte()
+        private const val TYPE_PAIRED: Byte = 0x83.toByte()
         private const val HEADER_BYTES = 8
         private const val PACKET_BYTES = 22
         private const val MAX_PACKET_BYTES = 64
